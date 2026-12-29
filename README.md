@@ -1,107 +1,78 @@
-# Creality Print 7.3 - Speed & Stability Optimizer (SparkX Suite)
+# Creality Print 7.3 optimizer: fix slow startup, freezes and crashes
 
-A high-performance optimization utility and crash fixer for **Creality Print 7.3** (`v7.3.1.6378`).
-Eliminates startup lag, fixes the KLSIM kinematic solver divergence bug that caused 100% CPU thread lockups and multi-gigabyte memory leaks, purges orphaned WebView2 profiles, and optimizes system resource allocation.
+[![Latest release](https://img.shields.io/github/v/release/tiadiff/Creality-SparkX-Optimizer)](https://github.com/tiadiff/Creality-SparkX-Optimizer/releases/latest)
+![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-<img width="456" height="387" alt="image" src="https://github.com/user-attachments/assets/87593594-6f76-44bb-8f43-bc6ec99226bf" />
+Creality Print takes ages to open, freezes at 100% CPU while it slices, closes by itself, or hides the *Start Print* button below the edge of the window? This small Windows tool applies the fixes with one button. It makes a backup first, and another button puts everything back.
 
----
+**[Download](https://github.com/tiadiff/Creality-SparkX-Optimizer/releases/latest)** · [What it fixes](#what-it-fixes) · [How to use it](#how-to-use-it) · [Is it safe?](#is-it-safe) · [Technical notes](docs/technical-notes.md)
 
-## Technical Background: Why Creality Print 7.3 Was Slow & Freezing
+## What it fixes
 
-In-depth reverse engineering of Creality Print 7.3 crash dumps and debug logs identified four critical architectural bottlenecks:
+| What you see | Why it happens | What the tool does |
+| :--- | :--- | :--- |
+| Creality Print is slow to start | It first loads its online home page in an embedded browser, and asks the cloud for your presets | Opens the *Prepare* page directly and skips the download at startup. You can still synchronize by hand |
+| Slicing for the SPARKX i7 freezes at 100% CPU, or gives an impossible print time | The simulation of the movements fails on spiral lifts when `xy_step_dist` is set in the printer profile | Sets `xy_step_dist` to 0 and makes the lifts straight |
+| It freezes or crashes while you change settings | A new slicing starts in the background at every change | Slices only when you ask |
+| Gigabytes of temporary files | Old browser profiles are never deleted | Deletes them |
+| *Start Print* and *Send Only* are cut off in the *Send Print* window | The window does not fit with the scaling of the display | Reduces the page to 80%, with `Ctrl +` and `Ctrl -` to adjust it |
+| The graphics card is not used | Windows picks the integrated one | Asks Windows for the high-performance card |
 
-### 1. The Startup Lag: Embedded Chromium Home Page
-* On launch, Creality Print initiates a local HTTP server on port `13667` and starts Microsoft Edge WebView2.
-* It spawns over 15 `msedgewebview2.exe` helper processes to render the online Creality Cloud community feed, ads, and store before presenting the 3D slicing workspace.
-* In addition, it reaches out to `api.crealitycloud.com` (`SyncUserPresets`) to query and download remote profiles, introducing network latency delays of 5 to 15 seconds.
+It can also give Creality Print a high priority, permanently or with a shortcut on the desktop.
 
-### 2. The Slicer Divergence Bug: KLSIM `itersolve SC` diverged (`-nan(ind)`)
-* In `SPARKX i7 0.4 nozzle.json`, the configuration parameter `"xy_step_dist": "0.0121875"` was enabled, activating Klipper's step compression solver (`itersolve_sc`) inside `CrealityPrint_Slicer.DLL`.
-* At the same time, machine G-code profiles inject helical spiral arc commands:
-  ```gcode
-  G2 Z{z_after_toolchange + 0.4} I0.86 J0.86 P1 F10000
-  M5001 G2 Z{layer_z + 0.4} I0.86 J0.86 P1 F20000
-  ```
-* KLSIM's Cartesian step compression solver cannot solve simultaneous XY circular arcs with Z helical lift and step compression. The solver mathematical approximation diverges, emitting:
-  ```text
-  [KLSIM] ERROR itersolve SC diverged: start=-nan(ind) end=-nan(ind) ... target=-12143.5 step_dist=0.0121875 line=12632
-  ```
-* Once coordinates become `NaN`, the elapsed time estimator overflows (`TOTAL END elapsed=484969041ms` ~ 134 hours) and all 16 CPU threads get stuck in an infinite busy-spin loop at 100% CPU, or the LOD generator attempts to allocate over 74 GB of virtual memory (`RequestedNewSize=74476407783` -> `std::bad_alloc` crash).
+These causes were found in the crash reports and in the logs of version **7.3.1.6378**. Later versions may not need every fix.
 
-### 3. Background Slicing Race Condition (`auto_calculate: true`)
-* With automatic background calculation enabled, any UI interaction or setting change triggers a slice job cancellation while worker threads are busy in KLSIM or infill calculation.
-* This causes race conditions, thread deadlocks, and memory corruption (`0xc0000005` in `CrealityPrint_Slicer.DLL` or `0xc0000374` heap corruption in `ntdll.dll`).
+## How to use it
 
-### 4. 4.5+ GB of Orphaned WebView2 Profiles
-* Located in `%LOCALAPPDATA%\Temp\slicer_webview_userdata`, Creality Print fails to reuse the primary profile if locked or corrupted (`active profile is occupied; using fallback profile`).
-* Over time, dozens of duplicate profile directories accumulate (over 4.5 GB of dead cache), causing disk fragmentation and additional startup delays.
+1. Install the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) and close Creality Print.
+2. Download the ZIP from the [latest release](https://github.com/tiadiff/Creality-SparkX-Optimizer/releases/latest), extract it and start `SparkXOptimizer.exe`.
+3. Press **1-CLICK FULL OPTIMIZATION**, then **Launch**.
 
----
+From a script or a shortcut, without the window:
 
-## What Creality-SparkX Optimizer Does
-
-### 1-Click Automated Fixes
-* **Instant Startup**: Configures Creality Print to bypass the Chromium home page and load directly into the 3D slicing plater ("Prepare" workspace).
-* **Kinematics & Helical Arc Patch**:
-  * Sets `"xy_step_dist": "0"`, disabling the unstable step compression solver.
-  * Converts helical `G2 ... P1` spiral lifts into clean, linear `G1 Z...` moves in toolchanges, timelapse, and end-of-print G-code.
-* **Slicer Race Condition Elimination**: Disables background `auto_calculate`, so slicing only runs when requested, completely preventing UI freezes and thread deadlocks.
-* **Deep Cache Cleaner**: Purges all orphaned `slicer_webview_userdata` directories and stale `crealityprint_model` slices.
-* **Cloud Boot-Check Bypass**: Disables automatic preset downloading from `api.crealitycloud.com` on boot (manual sync remains accessible).
-* **DirectX High-Performance GPU Enforcement**: Enforces `GpuPreference=2;` for `CrealityPrint.exe` in Windows Registry.
-* **Automated Safety Backups**: Creates a timestamped backup in `%APPDATA%\Creality\Creality Print\7.3\SparkX_Backups` before modifying any files, with a 1-click restore feature.
-
----
-
-## System Requirements
-* Windows 10 or Windows 11 (64-bit)
-* .NET 8.0 Runtime (installed with Windows Desktop Runtime)
-* Creality Print 7.3 (`v7.3.1.6378` or later)
-
----
-
-## How to Run
-
-### GUI Mode
-1. Run `Avvia_SparkX_Optimizer.bat` or launch `SparkXOptimizer.exe`.
-2. Inspect the detected status indicators (App Status, Startup Mode, Stability, Junk Size).
-3. Click **1-CLICK FULL OPTIMIZATION**.
-4. Once completed, click **Launch Creality Print**.
-
-### Headless / Silent CLI Mode
-You can integrate the optimizer into batch files, setup scripts, or shortcuts using the silent switch:
-```cmd
+```bat
 SparkXOptimizer.exe --optimize
 ```
-or
-```cmd
-SparkXOptimizer.exe --silent
+
+If you have cloned the repository, `Avvia_SparkX_Optimizer.bat` builds the program and opens a menu, in Italian, with every fix on its own:
+
+![Menu of the Creality Print optimizer, with full optimization, graphic interface, high priority and desktop shortcut](docs/images/creality-print-optimizer-menu.png)
+
+`Fix_SendPrint_Dialog.bat` only fixes the *Send Print* window. It asks for administrator rights, because that page is in the folder of the program.
+
+## Is it safe?
+
+- **There is a backup.** Before any change the files are copied to `%APPDATA%\Creality\Creality Print\7.3\SparkX_Backups`, and the tool restores them with one click.
+- **Your presets and filaments are not touched.**
+- **One fix changes the G-code.** At color changes, in timelapses and at the end of the print the nozzle goes up straight instead of in a spiral.
+- An update of Creality Print can undo the fixes. In that case, run the tool again.
+
+## Build from source
+
+You need Windows and the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0).
+
+```powershell
+git clone https://github.com/tiadiff/Creality-SparkX-Optimizer.git
+cd Creality-SparkX-Optimizer
+dotnet build -c Release
 ```
 
----
+## Contributing
 
-## Changelog
+Does another version of Creality Print freeze or crash? [Open an issue](https://github.com/tiadiff/Creality-SparkX-Optimizer/issues) with the version, the model of the printer and what you were doing.
 
-### Version 1.0.2
-* Added Send Print Dialog Zoom & Auto-Fit fix (Issue #649): scales the local Vue/Vite dialog to 80% to ensure Start Print and Send Only buttons are never cut off by high-DPI scaling.
-* Added interactive keyboard zoom controls (Ctrl +, Ctrl -, Ctrl 0) directly inside the Send Print dialog.
-* Added standalone utility `Fix_SendPrint_Dialog.bat` with auto-elevation (UAC) and custom zoom percentages.
-* Added option `[6]` in `Avvia_SparkX_Optimizer.bat` for fast Send Print dialog patching.
-* Ensured user and system presets (`sync_user_preset`) are always preserved to prevent custom filaments or profiles from being hidden.
+## More for the Creality SparkX i7
 
-### Version 1.0.1
-* Added Cloud Presets Sync dialog and manual sync guidance.
-* Added Windows Kernel Permanent High Priority integration via Image File Execution Options (IFEO).
-* Added automated High Priority Desktop shortcut creator (Creality Print High Priority.lnk).
-* Added real-time priority status detection in dashboard.
+| Project | What it is for |
+| :--- | :--- |
+| [CronoPrint](https://github.com/tiadiff/Creality-SparkX-CronoPrint) | Print history, costs, filament spools, statistics and maintenance |
+| [Vision AI](https://github.com/tiadiff/Creality-Print-VisionAI) | Spaghetti detection and a sharper camera inside Creality Print |
+| [Tray widget](https://github.com/tiadiff/creality-sparkx-widgety) | The state of the print next to the Windows clock |
+| [Melody Studio](https://github.com/tiadiff/Creality-PrintMelody) | Your own start, end and alert sounds |
+| [Pen Plotter Studio](https://github.com/tiadiff/Creality-SparkX-PenPlotter) | Drawings on paper, with a pen in place of the nozzle |
+| [CAD and STL models](https://github.com/tiadiff/SPARKX-i7-CFS-Nano-CAD-Files) | The printer with and without CFS Nano, for FreeCAD and Blender |
 
-### Version 1.0.0
-* Initial release of Creality-SparkX Optimizer.
-* Added 1-Click full system optimization and automated backup mechanism.
-* Implemented KLSIM kinematics patch for SPARKX and Creality machine profiles.
-* Implemented WebView2 cache purger for slicer_webview_userdata.
-* Added Creality.conf tuning for instant startup and background slice protection.
-* Added High-Performance GPU registration.
-* Added silent CLI mode for automated workflows.
+## License
 
+[MIT](LICENSE). Creality, Creality Print and SPARKX are trademarks of Shenzhen Creality 3D Technology Co., Ltd. This project is not affiliated with Creality.
