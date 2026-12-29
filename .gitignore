@@ -1,8 +1,5 @@
 ## Visual Studio / .NET
-[Bb]in/*
-![Bb]in/Release/
-[Bb]in/Release/*
-![Bb]in/Release/*.zip
+[Bb]in/
 
 [Oo]bj/
 *.user
