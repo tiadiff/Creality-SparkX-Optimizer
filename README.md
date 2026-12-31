@@ -12,7 +12,7 @@ Creality Print takes ages to open, freezes at 100% CPU while it slices, closes b
 
 | What you see | Why it happens | What the tool does |
 | :--- | :--- | :--- |
-| Creality Print is slow to start | It first loads its online home page in an embedded browser, and asks the cloud for your presets | Opens the *Prepare* page directly and skips the download at startup. You can still synchronize by hand |
+| Creality Print is slow to start | It first loads its online home page in an embedded browser, and asks the cloud for your presets | Opens the *Prepare* page directly, without the home page, the splash screen and the daily tips. Since version 1.0.2 the presets are still synchronized, so that none of them disappears |
 | Slicing for the SPARKX i7 freezes at 100% CPU, or gives an impossible print time | The simulation of the movements fails on spiral lifts when `xy_step_dist` is set in the printer profile | Sets `xy_step_dist` to 0 and makes the lifts straight |
 | It freezes or crashes while you change settings | A new slicing starts in the background at every change | Slices only when you ask |
 | Gigabytes of temporary files | Old browser profiles are never deleted | Deletes them |
@@ -43,7 +43,7 @@ If you have cloned the repository, `Avvia_SparkX_Optimizer.bat` builds the progr
 
 ## Is it safe?
 
-- **There is a backup.** Before any change the files are copied to `%APPDATA%\Creality\Creality Print\7.3\SparkX_Backups`, and the tool restores them with one click.
+- **There is a backup.** Before any change the settings and the printer profiles are copied to `%APPDATA%\Creality\Creality Print\7.3\SparkX_Backups`. *Restore Defaults* puts back the most recent copy, and every run makes a new one: the oldest folder has your first settings. The original *Send Print* page stays beside the changed one, as `index.html.bak`.
 - **Your presets and filaments are not touched.**
 - **One fix changes the G-code.** At color changes, in timelapses and at the end of the print the nozzle goes up straight instead of in a spiral.
 - An update of Creality Print can undo the fixes. In that case, run the tool again.
